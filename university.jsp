@@ -80,6 +80,7 @@
         + "JOIN users u      ON u.user_id = r.researcher_id "
         + "JOIN department d ON d.department_id = r.department_id "
         + "WHERE d.university_id = ? AND o.status = 'Open' "
+        + "  AND (o.application_deadline IS NULL OR o.application_deadline >= CURDATE()) "   // check out-of-date
         + "ORDER BY o.application_deadline IS NULL, o.application_deadline, o.title");
       oppPs.setInt(1, universityId);
       ResultSet oppRs = oppPs.executeQuery();

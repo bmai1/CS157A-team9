@@ -91,11 +91,11 @@
       // 3. The researcher's research areas, to help a student judge the fit
       PreparedStatement areaPs = con.prepareStatement(
           "SELECT ra.name "
-        + "FROM researcher_research_area rra "
-        + "JOIN research_area ra ON ra.area_id = rra.area_id "
-        + "WHERE rra.researcher_id = ? "
+        + "FROM opportunity_research_area ora "
+        + "JOIN research_area ra ON ra.area_id = ora.area_id "
+        + "WHERE ora.opportunity_id = ? "
         + "ORDER BY ra.name");
-      areaPs.setInt(1, researcherId);
+      areaPs.setInt(1, opportunityId);
       ResultSet areaRs = areaPs.executeQuery();
       while (areaRs.next()) {
         areas.add(areaRs.getString("name"));
@@ -106,6 +106,7 @@
           "SELECT opportunity_id, title, opportunity_type, application_deadline "
         + "FROM opportunity "
         + "WHERE researcher_id = ? AND status = 'Open' AND opportunity_id <> ? "
+        + "  AND (application_deadline IS NULL OR application_deadline >= CURDATE()) "   // check out-of-date
         + "ORDER BY application_deadline IS NULL, application_deadline, title");
       otherPs.setInt(1, researcherId);
       otherPs.setInt(2, opportunityId);

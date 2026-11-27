@@ -6,18 +6,21 @@
   <div class="container">
     <div>
       <h1><b>Find the research that fits you.</b></h1>
-      <p class="lead">
-        ResearchMatch helps students quickly discover research opportunities.
-      </p>
       <div class="hero-actions">
         <a class="btn btn-primary" href="${pageContext.request.contextPath}/register.jsp">Create account</a>
         <a class="btn btn-secondary" href="${pageContext.request.contextPath}/login.jsp">Log in</a>
       </div>
       <div>
-      <img src="${pageContext.request.contextPath}/images/img_homepage.jpg" alt="hompage picture" style="max-width: 90%; height: auto;margin-top: 20px">
+      <img src="${pageContext.request.contextPath}/images/img_homepage.jpg" alt="hompage picture" style="max-width: 90%; height: auto; margin-top: 20px; display: block;">
     </div>
 
     </div>
+
+    <div style="align-self: end;">   <%-- bottom of this column lines up with the bottom of the photo --%>
+      <%-- Tagline above the sample panel (right column) --%>
+      <p class="lead" style="margin-top: 0; margin-bottom: 1rem; color: #5e0a39">
+        ResearchMatch helps students quickly discover research opportunities.
+      </p>
 
     <div class="match-panel">
       <div class="panel-interests">
@@ -44,6 +47,7 @@
       </div>
 
       <p class="panel-caption">Sample matches</p>
+    </div>
     </div>
   </div>
 </section>

@@ -55,13 +55,15 @@
         "SELECT o.opportunity_id, o.title, o.description, o.opportunity_type, o.funding_available, "
       + "       o.expected_start_term, o.application_deadline, "
       + "       r.researcher_id, u.first_name, u.last_name, "
-      + "       d.name AS department_name, un.name AS university_name "
+      + "       d.name AS department_name, un.name AS university_name, "
+      + "       un.city, un.state, o.status "
       + "FROM opportunity o "
       + "JOIN researcher r  ON r.researcher_id = o.researcher_id "
       + "JOIN users u       ON u.user_id = r.researcher_id "
       + "JOIN department d  ON d.department_id = r.department_id "
       + "JOIN university un ON un.university_id = d.university_id "
-      + "WHERE o.status = 'Open' ");
+      // + "WHERE o.status = 'Open' "); show out of date opportunities, replace by:
+      + "WHERE o.status = 'Open' AND (o.application_deadline IS NULL OR o.application_deadline >= CURDATE()) ");
 
     List<Object> params = new ArrayList<>();
 
@@ -96,6 +98,13 @@
       ps.setObject(i + 1, params.get(i));
     }
     ResultSet rs = ps.executeQuery();
+    // The opportunity's own research areas (Covers is many-many: opportunity_research_area)
+    PreparedStatement areaPs = con.prepareStatement(
+        "SELECT ra.name "
+      + "FROM opportunity_research_area ora "
+      + "JOIN research_area ra ON ra.area_id = ora.area_id "
+      + "WHERE ora.opportunity_id = ? "
+      + "ORDER BY ra.name");
 
     while (rs.next()) {
       Map<String, Object> row = new HashMap<>();
@@ -109,7 +118,16 @@
       row.put("researcher", rs.getString("first_name") + " " + rs.getString("last_name"));
       row.put("department", rs.getString("department_name"));
       row.put("university", rs.getString("university_name"));
+      row.put("location", rs.getString("city") + ", " + rs.getString("state"));
+      row.put("status", rs.getString("status"));
 
+      List<String> oppAreas = new ArrayList<>();
+      areaPs.setInt(1, rs.getInt("opportunity_id"));
+      ResultSet oppAreaRs = areaPs.executeQuery();
+      while (oppAreaRs.next()) {
+        oppAreas.add(oppAreaRs.getString("name"));
+      }
+      row.put("areas", oppAreas);
       // Short preview of the description (can be NULL)
       String desc = rs.getString("description");
       if (desc != null && desc.length() > 160) {
@@ -197,7 +215,17 @@
               <p class="result-meta">
                 <a href="researcher.jsp?id=<%= o.get("researcherId") %>"><%= esc(o.get("researcher")) %></a>
                 &middot; <%= esc(o.get("department")) %>, <%= esc(o.get("university")) %>
+                &middot; <%= esc(o.get("location")) %>
+                &middot; Status: <%= esc(o.get("status")) %>
               </p>
+              <% List<String> oppAreas = (List<String>) o.get("areas");
+                 if (!oppAreas.isEmpty()) { %>
+                <ul class="chips">
+                  <% for (String a : oppAreas) { %>
+                    <li><%= esc(a) %></li>
+                  <% } %>
+                </ul>
+              <% } %>
               <% if (o.get("preview") != null) { %>
                 <p class="result-meta"><%= esc(o.get("preview")) %></p>
               <% } %>

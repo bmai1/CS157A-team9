@@ -22,8 +22,8 @@
     role     = request.getParameter("role") == null ? "" : request.getParameter("role");
 
     // validate input
-    if (fullName.isEmpty()) {
-      error = "Please enter your name.";
+      if (fullName.isEmpty() || fullName.indexOf(' ') < 0) {     // need first AND last name
+      error = "Please enter your first and last name.";
     } else if (!email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
       error = "Please enter a valid email address.";
     } else if (password == null || password.length() < 8) {
@@ -78,7 +78,7 @@
 
     <form action="${pageContext.request.contextPath}/register.jsp" method="post">
       <div class="field">
-        <label for="name">Full name</label>
+        <label for="name">Full name (first and last)</label>
         <input type="text" id="name" name="name" autocomplete="name" value="<%= esc(fullName) %>" required>
       </div>
       <div class="field">

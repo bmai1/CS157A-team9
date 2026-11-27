@@ -143,19 +143,21 @@ a {
 /* ---------- Home: hero ---------- */
 
 .hero {
-  padding-block: clamp(3rem, 8vw, 6rem);
+  padding-top: clamp(1.5rem, 3vw, 2.5rem);     /* was up to 6rem: less blank space under the header */
+  padding-bottom: clamp(3rem, 8vw, 6rem);
 }
 
 .hero .container {
   display: grid;
   grid-template-columns: 1.1fr 0.9fr;
   gap: 3.5rem;
-  align-items: center;
+  align-items: start;                           /* was center: heading starts at the top, not pushed down */
 }
 
 .hero h1 {
-  font-size: clamp(2.5rem, 6vw, 4.25rem);
+  font-size: clamp(2rem, 4.5vw, 3.25rem);       /* was up to 4.25rem: smaller heading */
   font-weight: 700;
+  
 }
 
 .hero .lead {
@@ -169,7 +171,7 @@ a {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
-  margin-top: 2rem;
+  margin-top: 0.75rem;                          /* was 2rem: buttons right under the text */
 }
 
 /* Sample match panel */

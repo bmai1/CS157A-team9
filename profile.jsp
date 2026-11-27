@@ -34,7 +34,8 @@
   String[] oppStatuses = {"Open", "Closed", "Filled"};
   String major = null;                                             // the student row's major (null if not filled in yet)
   List<Map<String, Object>> savedOpps = new ArrayList<>();         // opportunities this student saved
-
+  Map<String, Object> editOpp = null;                              // the opportunity being edited (null if none)
+  Set<String> editAreas = new HashSet<>();                         // its research areas
   try (Connection con = getConnection(application)) {
     // 1. Save a form, if one was submitted. Each form has a hidden "form" field
     //    saying which one it is.
@@ -174,6 +175,9 @@
         if (oDeadline != null) {
           try {
             deadline = java.sql.Date.valueOf(oDeadline); 
+            if (deadline.toLocalDate().isBefore(java.time.LocalDate.now())) {   // not use out-of-date data
+              error = "The application deadline must be today or later.";
+            }
           } catch (IllegalArgumentException e) {
             error = "Please enter the deadline as a date.";
           }
@@ -181,11 +185,14 @@
 
         if (oTitle == null || oDesc == null || oType == null) {
           error = "Please fill in the title, description, and type.";
+        } else if (request.getParameterValues("opp_area_id") == null) {
+          error = "Please choose at least one research area.";
         } else if (error == null) {
           PreparedStatement insOpp = con.prepareStatement(
               "INSERT INTO opportunity (researcher_id, title, description, opportunity_type, funding_available, "
             + "                         expected_start_term, application_deadline, status, application_url) "
-            + "VALUES (?, ?, ?, ?, ?, ?, ?, 'Open', ?)");
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, 'Open', ?)",
+              Statement.RETURN_GENERATED_KEYS);
           insOpp.setInt(1, userId);
           insOpp.setString(2, oTitle);
           insOpp.setString(3, oDesc);
@@ -200,11 +207,92 @@
           insOpp.setString(8, oUrl);
           insOpp.executeUpdate();                    // opportunity_id is filled in by AUTO_INCREMENT
 
+          
+          // Covers (many-many): one row in opportunity_research_area per ticked area
+          ResultSet keys = insOpp.getGeneratedKeys();
+          if (keys.next()) {
+            int newOppId = keys.getInt(1);             // the id AUTO_INCREMENT just gave the opportunity
+            PreparedStatement insArea = con.prepareStatement(
+                "INSERT INTO opportunity_research_area (opportunity_id, area_id) VALUES (?, ?)");
+            for (String aid : request.getParameterValues("opp_area_id")) {
+              insArea.setInt(1, newOppId);
+              insArea.setInt(2, Integer.parseInt(aid));
+              insArea.executeUpdate();
+            }
+          }
+
           response.sendRedirect(request.getContextPath() + "/profile.jsp?saved=1");
           return;
         }
       }
+      // 1e. Edit an opportunity this researcher posted.
+      //     "AND researcher_id = ?" makes sure researchers can only edit their own.
+      if ("editOpportunity".equals(form) && isResearcher) {
+        int editId = Integer.parseInt(request.getParameter("opportunity_id"));
+        String oTitle = blankToNull(request.getParameter("title"));
+        String oDesc = blankToNull(request.getParameter("description"));
+        String oType = blankToNull(request.getParameter("opportunity_type"));
+        boolean oFunded = "1".equals(request.getParameter("funding_available"));
+        String oStart = blankToNull(request.getParameter("expected_start_term"));
+        String oDeadline = blankToNull(request.getParameter("application_deadline"));
+        String oUrl = blankToNull(request.getParameter("application_url"));
+        String[] eAreas = request.getParameterValues("opp_area_id");
 
+        java.sql.Date deadline = null;
+        if (oDeadline != null) {
+          try {
+            deadline = java.sql.Date.valueOf(oDeadline);
+            if (deadline.toLocalDate().isBefore(java.time.LocalDate.now())) {
+              error = "The application deadline must be today or later.";
+            }
+          } catch (IllegalArgumentException e) {
+            error = "Please enter the deadline as a date.";
+          }
+        }
+        if (oTitle == null || oDesc == null || oType == null) {
+          error = "Please fill in the title, description, and type.";
+        } else if (eAreas == null) {
+          error = "Please choose at least one research area.";
+        }
+
+        if (error == null) {
+          PreparedStatement edUpd = con.prepareStatement(
+              "UPDATE opportunity SET title = ?, description = ?, opportunity_type = ?, funding_available = ?, "
+            + "       expected_start_term = ?, application_deadline = ?, application_url = ? "
+            + "WHERE opportunity_id = ? AND researcher_id = ?");
+          edUpd.setString(1, oTitle);
+          edUpd.setString(2, oDesc);
+          edUpd.setString(3, oType);
+          edUpd.setInt(4, oFunded ? 1 : 0);
+          edUpd.setString(5, oStart);
+          if (deadline == null) {
+            edUpd.setNull(6, Types.DATE);
+          } else {
+            edUpd.setDate(6, deadline);
+          }
+          edUpd.setString(7, oUrl);
+          edUpd.setInt(8, editId);
+          edUpd.setInt(9, userId);
+          int changed = edUpd.executeUpdate();       // 1 if this opportunity is theirs, 0 if not
+
+          if (changed == 1) {
+            // Covers: replace the old areas with the ticked ones
+            PreparedStatement delArea = con.prepareStatement(
+                "DELETE FROM opportunity_research_area WHERE opportunity_id = ?");
+            delArea.setInt(1, editId);
+            delArea.executeUpdate();
+            PreparedStatement addArea = con.prepareStatement(
+                "INSERT INTO opportunity_research_area (opportunity_id, area_id) VALUES (?, ?)");
+            for (String aid : eAreas) {
+              addArea.setInt(1, editId);
+              addArea.setInt(2, Integer.parseInt(aid));
+              addArea.executeUpdate();
+            }
+          }
+          response.sendRedirect(request.getContextPath() + "/profile.jsp?saved=1");
+          return;
+        }
+      }
       //Change an opportunity's status (Open / Closed / Filled).
       //"AND researcher_id = ?" makes sure researchers can only change their own.
       if ("oppStatus".equals(form) && isResearcher) {
@@ -376,6 +464,37 @@
         o.put("deadline", myOppRs.getString("application_deadline"));   // can be NULL
         o.put("status", myOppRs.getString("status"));
         myOpps.add(o);
+      }
+      
+      // 7. The opportunity being edited (profile.jsp?edit=ID), only if it is this researcher's
+      String editParam = request.getParameter("edit");
+      if (editParam != null) {
+        PreparedStatement edPs = con.prepareStatement(
+            "SELECT opportunity_id, title, description, opportunity_type, funding_available, "
+          + "       expected_start_term, application_deadline, application_url "
+          + "FROM opportunity WHERE opportunity_id = ? AND researcher_id = ?");
+        edPs.setInt(1, Integer.parseInt(editParam));
+        edPs.setInt(2, userId);
+        ResultSet edRs = edPs.executeQuery();
+        if (edRs.next()) {
+          editOpp = new HashMap<>();
+          editOpp.put("id", edRs.getInt("opportunity_id"));
+          editOpp.put("title", edRs.getString("title"));
+          editOpp.put("description", edRs.getString("description"));
+          editOpp.put("type", edRs.getString("opportunity_type"));
+          editOpp.put("funded", edRs.getInt("funding_available") == 1);
+          editOpp.put("start", edRs.getString("expected_start_term"));
+          editOpp.put("deadline", edRs.getString("application_deadline"));
+          editOpp.put("url", edRs.getString("application_url"));
+
+          PreparedStatement edAreaPs = con.prepareStatement(
+              "SELECT area_id FROM opportunity_research_area WHERE opportunity_id = ?");
+          edAreaPs.setInt(1, edRs.getInt("opportunity_id"));
+          ResultSet edAreaRs = edAreaPs.executeQuery();
+          while (edAreaRs.next()) {
+            editAreas.add(String.valueOf(edAreaRs.getInt("area_id")));
+          }
+        }
       }
     }
 
@@ -554,12 +673,12 @@
         <% } %>
       </div>
       
-      <!-- My opportunities: the list, and a form to post a new one -->
+      <!-- Posted opportunities: the list, and a form to post a new one -->
       <% if (!isNew) {
            // If posting failed, keep what they typed in the new-opportunity form
            boolean keep = error != null && "newOpportunity".equals(request.getParameter("form")); %>
         <div class="card">
-          <h2>My opportunities</h2>
+          <h2>Posted opportunities for students</h2>
           <% if (myOpps.isEmpty()) { %>
             <p class="hint">You haven't posted any opportunities yet.</p>
           <% } else { %>
@@ -582,8 +701,10 @@
                           <option value="<%= st %>" <%= st.equals(o.get("status")) ? "selected" : "" %>><%= st %></option>
                         <% } %>
                       </select>
-                      <button type="submit" class="btn btn-secondary btn-small">Update</button>
+                      <button type="submit" class="btn btn-secondary btn-small">Update Status</button>
                     </form>
+                    <a class="btn btn-secondary btn-small" href="profile.jsp?edit=<%= o.get("id") %>#edit">Edit</a>
+                    <%-- Delete last, on the far right --%>
                     <form action="profile.jsp" method="post">
                       <input type="hidden" name="form" value="deleteOpp">
                       <input type="hidden" name="opportunity_id" value="<%= o.get("id") %>">
@@ -594,7 +715,60 @@
               <% } %>
             </ul>
           <% } %>
-
+                    <% if (editOpp != null) { %>
+            <h2 class="card-subhead" id="edit">Edit: <%= esc(editOpp.get("title")) %></h2>
+            <form action="profile.jsp?edit=<%= editOpp.get("id") %>" method="post">
+              <input type="hidden" name="form" value="editOpportunity">
+              <input type="hidden" name="opportunity_id" value="<%= editOpp.get("id") %>">
+              <div class="field">
+                <label for="edit_title">Title</label>
+                <input type="text" id="edit_title" name="title" value="<%= esc(editOpp.get("title")) %>" required>
+              </div>
+              <div class="field">
+                <label for="edit_description">Description</label>
+                <textarea id="edit_description" name="description" rows="4" required><%= esc(editOpp.get("description")) %></textarea>
+              </div>
+              <div class="field">
+                <label for="edit_type">Type</label>
+                <select id="edit_type" name="opportunity_type" required>
+                  <% for (String t : oppTypes) { %>
+                    <option value="<%= t %>" <%= t.equals(editOpp.get("type")) ? "selected" : "" %>><%= t %></option>
+                  <% } %>
+                </select>
+              </div>
+              <div class="field">
+                <label for="edit_start">Expected start</label>
+                <input type="text" id="edit_start" name="expected_start_term" value="<%= editOpp.get("start") == null ? "" : esc(editOpp.get("start")) %>">
+              </div>
+              <div class="field">
+                <label for="edit_deadline">Application deadline</label>
+                <input type="date" id="edit_deadline" name="application_deadline" value="<%= editOpp.get("deadline") == null ? "" : esc(editOpp.get("deadline")) %>">
+              </div>
+              <div class="field">
+                <label for="edit_url">Application link</label>
+                <input type="url" id="edit_url" name="application_url" value="<%= editOpp.get("url") == null ? "" : esc(editOpp.get("url")) %>">
+              </div>
+              <div class="field">
+                <label class="check">
+                  <input type="checkbox" name="funding_available" value="1" <%= (Boolean) editOpp.get("funded") ? "checked" : "" %>>
+                  Funding is available
+                </label>
+              </div>
+              <div class="field">
+                <label>Research areas (choose at least one)</label>
+                <div class="checkbox-grid">
+                  <% for (Map<String, Object> a : allAreas) { %>
+                    <label class="check">
+                      <input type="checkbox" name="opp_area_id" value="<%= a.get("id") %>" <%= editAreas.contains(a.get("id")) ? "checked" : "" %>>
+                      <%= esc(a.get("name")) %>
+                    </label>
+                  <% } %>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary">Save changes</button>
+              <a href="profile.jsp">Cancel</a>
+            </form>
+          <% } %>
           <h2 class="card-subhead">Post a new opportunity</h2>
           <form action="profile.jsp" method="post">
             <input type="hidden" name="form" value="newOpportunity">
@@ -633,6 +807,19 @@
                 Funding is available
               </label>
             </div>
+
+            <div class="field">
+              <label>Research areas (choose at least one)</label>
+              <div class="checkbox-grid">
+                <% for (Map<String, Object> a : allAreas) { %>
+                  <label class="check">
+                    <input type="checkbox" name="opp_area_id" value="<%= a.get("id") %>">
+                    <%= esc(a.get("name")) %>
+                  </label>
+                <% } %>
+              </div>
+            </div>
+
             <button type="submit" class="btn btn-primary">Post opportunity</button>
           </form>
         </div>

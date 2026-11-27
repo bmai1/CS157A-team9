@@ -21,8 +21,8 @@ WHERE r.researcher_id = ?;
 SELECT ra.name
 FROM researcher_research_area rra
 JOIN research_area ra ON ra.area_id = rra.area_id
-WHERE rra.researcher_id = ? 
-"ORDER BY ra.name";
+WHERE rra.researcher_id = ?
+ORDER BY ra.name;   -- FIXED (typo): removed the stray quotes around ORDER BY
 
 (to select publications of the researcher)
 SELECT p.publication_id, p.title, p.publication_year, p.venue, p.publication_url
@@ -36,6 +36,7 @@ SELECT o.opportunity_id, o.title, o.opportunity_type, o.funding_available, o.exp
 o.application_deadline, o.application_url 
 FROM opportunity o
 WHERE o.researcher_id = ? AND o.status = 'Open'
+  AND (o.application_deadline IS NULL OR o.application_deadline >= CURDATE())   -- Fix: hide out-of-date opportunities 
 ORDER BY o.application_deadline;
 
 
@@ -60,6 +61,17 @@ JOIN department d ON d.department_id = r.department_id
 WHERE d.university_id = ?
 ORDER BY u.last_name, u.first_name
 
+(to select open opportunities offered by researchers at the university)
+SELECT o.opportunity_id, o.title, o.opportunity_type, o.funding_available,
+o.application_deadline, r.researcher_id, u.first_name, u.last_name
+FROM opportunity o
+JOIN researcher r  ON r.researcher_id = o.researcher_id
+JOIN users u       ON u.user_id = r.researcher_id
+JOIN department d  ON d.department_id = r.department_id
+WHERE d.university_id = ? AND o.status = 'Open'
+  AND (o.application_deadline IS NULL OR o.application_deadline >= CURDATE())   -- Fix: hide out-of-date opportunities 
+ORDER BY o.application_deadline IS NULL, o.application_deadline, o.title
+
 
 OPPORTUNITY:
 (to select opportunity and who offered it)
@@ -73,6 +85,52 @@ JOIN users u       ON u.user_id = r.researcher_id
 JOIN department d  ON d.department_id = r.department_id
 JOIN university un ON un.university_id = d.university_id
 WHERE o.opportunity_id = ?
+
+(to select the opportunity's research areas) -- Fix wrong table (opportunity_research_area ora, not researcher_research_area rra)
+SELECT ra.name
+FROM opportunity_research_area ora
+JOIN research_area ra ON ra.area_id = ora.area_id
+WHERE ora.opportunity_id = ?
+ORDER BY ra.name
+
+(to select the same researcher's other open opportunities)
+SELECT opportunity_id, title, opportunity_type, application_deadline
+FROM opportunity
+WHERE researcher_id = ? AND status = 'Open' AND opportunity_id <> ?
+  AND (application_deadline IS NULL OR application_deadline >= CURDATE())   -- -- Fix: hide out-of-date opportunities 
+ORDER BY application_deadline IS NULL, application_deadline, title
+
+
+OPPORTUNITY SEARCH:
+(to search open opportunities; each filter the student fills in adds one AND line)
+SELECT o.opportunity_id, o.title, o.description, o.opportunity_type, o.funding_available,
+o.expected_start_term, o.application_deadline,
+r.researcher_id, u.first_name, u.last_name,
+d.name AS department_name, un.name AS university_name,
+un.city, un.state, o.status                    -- Fix: added location (city, state) and status for the result card
+FROM opportunity o
+JOIN researcher r  ON r.researcher_id = o.researcher_id
+JOIN users u       ON u.user_id = r.researcher_id
+JOIN department d  ON d.department_id = r.department_id
+JOIN university un ON un.university_id = d.university_id
+WHERE o.status = 'Open'
+  AND (o.application_deadline IS NULL OR o.application_deadline >= CURDATE())     -- Fix: hide out-of-date opportunities 
+  AND (o.title LIKE ? OR o.description LIKE ?)                                    -- keyword filter
+  AND o.opportunity_type = ?                                                      -- type filter
+  AND un.university_id = ?                                                        -- university filter
+  AND o.opportunity_id IN (SELECT ora.opportunity_id                              -- Fix: research area filter now uses
+                           FROM opportunity_research_area ora                     -- opportunity_research_area (the opportunity's areas),
+                           WHERE ora.area_id = ?)                                 -- was researcher_research_area (the researcher's areas)
+  AND o.funding_available = 1                                                     -- funded-only filter
+ORDER BY o.application_deadline IS NULL, o.application_deadline, o.title
+
+(to select each result's research areas for the chips on the card)
+-- Add new querry to solve Search result cards don't show research area, location or status.
+SELECT ra.name
+FROM opportunity_research_area ora
+JOIN research_area ra ON ra.area_id = ora.area_id
+WHERE ora.opportunity_id = ?
+ORDER BY ra.name
 
 PROFILE:
 (Update the logged-in user's first and last name)
@@ -117,6 +175,30 @@ INSERT INTO opportunity (
     expected_start_term, application_deadline, status, application_url
 )
 VALUES (?, ?, ?, ?, ?, ?, ?, 'Open', ?);
+-- Fix: prepared with Statement.RETURN_GENERATED_KEYS, so the new
+-- opportunity_id (from AUTO_INCREMENT) can be used in the next query
+
+(Associate the new opportunity with each research area the researcher ticked)
+-- Add new querry to let researchers choose research areas when posting an opportunity
+INSERT INTO opportunity_research_area (opportunity_id, area_id)
+VALUES (?, ?);
+
+(Edit an opportunity owned by the researcher)
+-- Add new sql to let researcher can change details: title, description, deadline, type, link, funding or research areas
+UPDATE opportunity
+SET title = ?, description = ?, opportunity_type = ?, funding_available = ?,
+    expected_start_term = ?, application_deadline = ?, application_url = ?
+WHERE opportunity_id = ? AND researcher_id = ?;
+
+(Remove the edited opportunity's old research areas)
+-- add more sql
+DELETE FROM opportunity_research_area
+WHERE opportunity_id = ?;
+
+(Add the edited opportunity's newly ticked research areas)
+-- add more sql
+INSERT INTO opportunity_research_area (opportunity_id, area_id)
+VALUES (?, ?);
 
 (Update the status of an opportunity owned by the researcher)
 UPDATE opportunity
@@ -165,3 +247,16 @@ SELECT opportunity_id, title, opportunity_type, application_deadline, status
 FROM opportunity
 WHERE researcher_id = ?
 ORDER BY opportunity_id DESC;
+
+(Retrieve the opportunity being edited, only if it belongs to the researcher)
+-- add more sql
+SELECT opportunity_id, title, description, opportunity_type, funding_available,
+       expected_start_term, application_deadline, application_url
+FROM opportunity
+WHERE opportunity_id = ? AND researcher_id = ?;
+
+(Retrieve the research areas of the opportunity being edited, to pre-tick the checkboxes)
+-- add more sql
+SELECT area_id
+FROM opportunity_research_area
+WHERE opportunity_id = ?;

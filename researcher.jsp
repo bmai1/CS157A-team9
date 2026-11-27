@@ -140,7 +140,8 @@
           "SELECT o.opportunity_id, o.title, o.opportunity_type, o.funding_available, o.expected_start_term, "
         + "       o.application_deadline, o.application_url "
         + "FROM opportunity o "
-        + "WHERE o.researcher_id = ? AND o.status = 'Open' "
+        + "WHERE o.researcher_id = ? AND o.status = 'Open' "        
+        + "  AND (o.application_deadline IS NULL OR o.application_deadline >= CURDATE()) "  // check out-of-date data
         + "ORDER BY o.application_deadline");
       oppPs.setInt(1, researcherId);
       ResultSet oppRs = oppPs.executeQuery();
