@@ -198,6 +198,8 @@
 
           <dt>Status</dt>
           <dd><%= esc(opp.get("status")) %></dd>
+          <dt>Funding</dt>
+          <dd><%= funded ? "Funded" : "Unfunded" %></dd>
         </dl>
 
         <% if (opp.get("description") != null) { %>
